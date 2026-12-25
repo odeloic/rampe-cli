@@ -2,6 +2,8 @@
 package cli
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"runtime/debug"
@@ -10,10 +12,16 @@ import (
 const usage = `Rampe sets up app schemes and signing in iOS and macOS projects.
 
 Usage:
-  rampe init       Read the project in this folder (changes nothing yet)
-  rampe version    Print the version
-  rampe help       Print this help
+  rampe init [--team <id>]   Create a starter rampe.yml, filled in from the
+                             Xcode project in this folder if there is one
+  rampe version              Print the version
+  rampe help                 Print this help
 `
+
+// usageError is a mistake in how the command was typed. It exits with 2.
+type usageError struct{ error }
+
+func (e usageError) Unwrap() error { return e.error }
 
 // Run executes one command against the project in dir and returns the exit code.
 func Run(args []string, dir string, stdout, stderr io.Writer) int {
@@ -21,26 +29,32 @@ func Run(args []string, dir string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, usage)
 		return 0
 	}
-	if len(args) > 1 {
-		fmt.Fprintf(stderr, "rampe: unexpected argument %q\n", args[1])
-		return 2
-	}
 
+	var err error
 	switch args[0] {
 	case "init":
-		if err := runInit(dir, stdout); err != nil {
-			fmt.Fprintf(stderr, "rampe: %v\n", err)
-			return 1
-		}
+		err = runInit(args[1:], dir, stdout)
 	case "version", "--version":
 		fmt.Fprintf(stdout, "rampe %s\n", version())
 	case "help", "--help", "-h":
 		fmt.Fprint(stdout, usage)
 	default:
-		fmt.Fprintf(stderr, "rampe: unknown command %q\n\n%s", args[0], usage)
+		err = usageError{fmt.Errorf("unknown command %q; run rampe help to see the commands", args[0])}
+	}
+
+	var mistyped usageError
+	switch {
+	case err == nil:
+		return 0
+	case errors.Is(err, flag.ErrHelp):
+		fmt.Fprint(stdout, usage)
+		return 0
+	}
+	fmt.Fprintf(stderr, "rampe: %v\n", err)
+	if errors.As(err, &mistyped) {
 		return 2
 	}
-	return 0
+	return 1
 }
 
 func version() string {
