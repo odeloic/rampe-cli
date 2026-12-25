@@ -261,7 +261,7 @@ func (p *plan) run(dir string, out io.Writer) error {
 	if err := release.Zip(app, p.zip); err != nil {
 		return err
 	}
-	kept, err := release.KeepArchive(archive, git.SafeName(p.title), time.Now())
+	kept, err := release.KeepArchive(archive, git.SafeName(p.scheme+"-"+p.version+"-"+p.build), time.Now())
 	if err != nil {
 		os.Remove(p.zip)
 		return err

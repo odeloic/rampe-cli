@@ -133,7 +133,7 @@ func TestReleaseWithGit(t *testing.T) {
 	}
 	contains(t, gitRun(t, "/", "-C", dir, "show", "--stat", "--format="), "1 file changed")
 	contains(t, read(t, fake, "log"), "notarytool submit", "--keychain-profile rampe-TEAM123456", "stapler staple")
-	if kept, _ := filepath.Glob(filepath.Join(fake, "archives/*/Demo-1.2.0-42-*.xcarchive/Info.plist")); len(kept) != 1 {
+	if kept, _ := filepath.Glob(filepath.Join(fake, "archives/*/Demo-1.2.0-42 *.xcarchive/Info.plist")); len(kept) != 1 {
 		t.Errorf("archives: %v", kept)
 	}
 
