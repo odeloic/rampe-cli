@@ -107,7 +107,7 @@ Applied 2 changes.
 func TestApplyChangesBundleID(t *testing.T) {
 	dir := demo(t, "schemes:\n  Demo:\n    bundle_id: com.example.renamed\n")
 	out := apply(t, dir)
-	if !strings.Contains(out, "~ Scheme   Demo: com.example.demo → com.example.renamed") ||
+	if !strings.Contains(out, "~ Scheme   Demo: bundle ID com.example.demo → com.example.renamed") ||
 		!strings.Contains(out, "none in rampe.yml, signing left as it is") {
 		t.Errorf("output:\n%s", out)
 	}
@@ -117,6 +117,58 @@ func TestApplyChangesBundleID(t *testing.T) {
 	if after != want {
 		t.Errorf("project:\n%s", after)
 	}
+}
+
+func contains(t *testing.T, text string, wants ...string) {
+	t.Helper()
+	for _, want := range wants {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+}
+
+func TestApplyNamesNewApp(t *testing.T) {
+	dir := demo(t, strings.Replace(twoSchemes, "  Demo Dev:\n", "  Demo Dev:\n    name: Demo Dev\n", 1))
+	apply(t, dir)
+	after := read(t, dir, projectFile)
+	contains(t, after,
+		`PRODUCT_NAME = "Demo Dev";`, "PRODUCT_MODULE_NAME = Demo;",
+		`TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Demo Dev.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Demo Dev";`,
+		`TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Demo.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Demo";`)
+	if out := apply(t, dir); !strings.Contains(out, "Nothing to change.") {
+		t.Errorf("second run:\n%s", out)
+	}
+}
+
+func TestApplyRenamesExistingApp(t *testing.T) {
+	dir := demo(t, "schemes:\n  Demo:\n    name: New\n    bundle_id: com.example.demo\n")
+	contains(t, apply(t, dir), "~ Scheme   Demo: name Demo → New", "Applied 1 change.")
+	contains(t, read(t, dir, projectFile), "PRODUCT_NAME = New;", "/New.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/New\"")
+}
+
+func TestApplyNamesPhoneApp(t *testing.T) {
+	dir := demo(t, "schemes:\n  Demo:\n    name: New\n    bundle_id: com.example.demo\n")
+	phone := strings.ReplaceAll(pbxproj, "SDKROOT = macosx;", `SDKROOT = iphoneos; INFOPLIST_KEY_CFBundleDisplayName = "My Demo"; INFOPLIST_FILE = Info.plist;`)
+	write(t, dir, projectFile, phone)
+	write(t, dir, "Info.plist", "<key>CFBundleDisplayName</key>\n<string>Fixed</string>")
+	contains(t, apply(t, dir), "Demo: name My Demo → New", `! Name     Demo: Info.plist sets CFBundleDisplayName to "Fixed", which hides this name`)
+	after := read(t, dir, projectFile)
+	contains(t, after, "INFOPLIST_KEY_CFBundleDisplayName = New;")
+	if strings.Contains(after, "PRODUCT_NAME") {
+		t.Errorf("renamed the product too:\n%s", after)
+	}
+}
+
+func TestInitThenApplyChangesNothing(t *testing.T) {
+	dir := demo(t, "")
+	if err := os.Remove(filepath.Join(dir, "rampe.yml")); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := run(dir, "init"); code != 0 {
+		t.Fatal(errOut)
+	}
+	contains(t, apply(t, dir), "= Scheme   Demo, unchanged")
 }
 
 func TestApplyKeepsUnlistedScheme(t *testing.T) {
@@ -164,6 +216,8 @@ func TestApplyErrors(t *testing.T) {
 		"no bundle ID":   {"schemes:\n  Demo:\n", "Demo needs a bundle_id"},
 		"bad bundle ID":  {"schemes:\n  Demo:\n    bundle_id: a b\n", "not a bundle ID"},
 		"bad name":       {"schemes:\n  ../Demo:\n    bundle_id: a.b\n", "can't be a scheme name"},
+		"bad app name":   {"schemes:\n  Demo:\n    name: a/b\n    bundle_id: a.b\n", "can't be an app name"},
+		"shared name":    {"schemes:\n  Demo:\n    name: A\n    bundle_id: a.b\n  Same:\n    name: B\n    bundle_id: a.b\n", "can't have different names"},
 		"twice":          {"schemes:\n  Demo:\n    bundle_id: a.b\n  demo:\n    bundle_id: a.c\n", "listed twice"},
 		"shared release": {"schemes:\n  Demo:\n    bundle_id: a.b\n  Same:\n    bundle_id: a.c\n", "both archive with the Release configuration"},
 		"not an app":     {"schemes:\n  Demo:\n    bundle_id: a.b\n  Tests:\n    bundle_id: a.c\n", "doesn't build an app"},

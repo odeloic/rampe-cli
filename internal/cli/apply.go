@@ -25,7 +25,7 @@ func runApply(args []string, dir string, out io.Writer) error {
 	}
 	var wants []xcode.Want
 	for _, s := range cfg.Schemes {
-		wants = append(wants, xcode.Want{Name: s.Name, BundleID: s.BundleID})
+		wants = append(wants, xcode.Want(s))
 	}
 	result, err := project.Apply(cfg.Team, wants)
 	if err != nil {
@@ -39,15 +39,19 @@ func runApply(args []string, dir string, out io.Writer) error {
 
 	fmt.Fprintln(out, project.Name())
 	for _, c := range result.Changes {
-		switch {
-		case c.Scheme == "" && c.From == c.To:
-			line(out, "~", "Team", c.To+", now with automatic signing in every target")
-		case c.Scheme == "":
-			line(out, "~", "Team", orNone(c.From)+" → "+c.To)
-		case c.Added:
+		switch c.Field {
+		case xcode.Team:
+			if c.From == c.To {
+				line(out, "~", "Team", c.To+", now with automatic signing in every target")
+			} else {
+				line(out, "~", "Team", orNone(c.From)+" → "+c.To)
+			}
+		case xcode.Added:
 			line(out, "+", "Scheme", fmt.Sprintf("%s (%s)", c.Scheme, c.To))
-		default:
-			line(out, "~", "Scheme", fmt.Sprintf("%s: %s → %s", c.Scheme, orNone(c.From), c.To))
+		case xcode.BundleID:
+			line(out, "~", "Scheme", fmt.Sprintf("%s: bundle ID %s → %s", c.Scheme, orNone(c.From), c.To))
+		case xcode.AppName:
+			line(out, "~", "Scheme", fmt.Sprintf("%s: name %s → %s", c.Scheme, orNone(c.From), c.To))
 		}
 	}
 	for _, name := range result.Unchanged {
@@ -58,6 +62,9 @@ func runApply(args []string, dir string, out io.Writer) error {
 	}
 	for _, name := range result.Manual {
 		line(out, "!", "Team", name+" uses manual signing, left as it is")
+	}
+	for _, text := range result.Hidden {
+		line(out, "!", "Name", text)
 	}
 	if cfg.Team == "" {
 		line(out, "!", "Team", fmt.Sprintf("none in %s, signing left as it is", config.FileName))

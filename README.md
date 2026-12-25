@@ -24,12 +24,13 @@ cd path/to/your-app
 rampe init                     # or: rampe init --team ABCDE12345
 ```
 
-This creates `rampe.yml`. If the folder has an `.xcodeproj`, its team, schemes and bundle IDs are filled in:
+This creates `rampe.yml`. If the folder has an `.xcodeproj`, its team, schemes, app names and bundle IDs are filled in:
 
 ```yaml
 team: ABCDE12345
 schemes:
   MyApp:
+    name: MyApp
     bundle_id: com.example.myapp
 ```
 
@@ -39,6 +40,7 @@ To add a scheme, add it to the file, then apply:
 
 ```yaml
   MyApp Dev:
+    name: MyApp Dev
     bundle_id: com.example.myapp.dev
 ```
 
@@ -47,6 +49,7 @@ rampe apply --dry-run          # show what would change
 rampe apply                    # change the Xcode project
 ```
 
+- `name` is the name people see for the app. It's optional, and the app keeps its current name without it.
 - `rampe.yml` wins over what's in Xcode.
 - A new scheme gets its own copies of the build configurations, such as `Debug MyApp Dev`, because Xcode ties a bundle ID to a configuration.
 - The team is set in every target with automatic signing. Configurations with manual signing are left alone.

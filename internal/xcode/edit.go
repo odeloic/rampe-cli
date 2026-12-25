@@ -15,15 +15,26 @@ import (
 // Want is a scheme as it should be.
 type Want struct {
 	Name     string
+	AppName  string // "" keeps the name the app has
 	BundleID string
 }
 
 // Change is one difference that Apply made.
 type Change struct {
 	Scheme   string // "" for the signing team
-	From, To string
-	Added    bool
+	Field    Field
+	From, To string // for an added scheme, To is its bundle ID
 }
+
+// Field is what a Change is about.
+type Field int
+
+const (
+	Team Field = iota
+	Added
+	BundleID
+	AppName
+)
 
 // Result says what Apply did and what it left alone.
 type Result struct {
@@ -31,6 +42,7 @@ type Result struct {
 	Unchanged []string // schemes that already matched
 	Unlisted  []string // schemes that are in the project but weren't asked for
 	Manual    []string // target configurations with manual signing, left alone
+	Hidden    []string // app names that won't show, and why
 }
 
 // Apply makes the project match the wanted team and schemes, in memory. An empty
@@ -47,15 +59,22 @@ func (p *Project) Apply(team string, wants []Want) (Result, error) {
 		if s == nil {
 			continue
 		}
-		from := p.BundleID(s)
-		if from == w.BundleID {
+		before := len(r.Changes)
+		if from := p.AppName(s); w.AppName != "" && w.AppName != from {
+			if err := p.changeAppName(s, w.AppName, wants); err != nil {
+				return r, err
+			}
+			r.Changes = append(r.Changes, Change{w.Name, AppName, from, w.AppName})
+		}
+		if from := p.BundleID(s); from != w.BundleID {
+			if err := p.changeBundleID(s, w.BundleID, wants); err != nil {
+				return r, err
+			}
+			r.Changes = append(r.Changes, Change{w.Name, BundleID, from, w.BundleID})
+		}
+		if len(r.Changes) == before {
 			r.Unchanged = append(r.Unchanged, w.Name)
-			continue
 		}
-		if err := p.changeBundleID(s, w.BundleID, wants); err != nil {
-			return r, err
-		}
-		r.Changes = append(r.Changes, Change{Scheme: w.Name, From: from, To: w.BundleID})
 	}
 	existing := slices.Clone(p.Schemes)
 	for _, w := range wants {
@@ -69,7 +88,7 @@ func (p *Project) Apply(team string, wants []Want) (Result, error) {
 		if err := p.addScheme(w, template); err != nil {
 			return r, err
 		}
-		r.Changes = append(r.Changes, Change{Scheme: w.Name, To: w.BundleID, Added: true})
+		r.Changes = append(r.Changes, Change{Scheme: w.Name, Field: Added, To: w.BundleID})
 	}
 
 	if team != "" {
@@ -80,7 +99,15 @@ func (p *Project) Apply(team string, wants []Want) (Result, error) {
 		}
 		r.Manual = manual
 		if changed {
-			r.Changes = slices.Insert(r.Changes, 0, Change{From: from, To: team})
+			r.Changes = slices.Insert(r.Changes, 0, Change{Field: Team, From: from, To: team})
+		}
+	}
+	for _, w := range wants {
+		if w.AppName == "" {
+			continue
+		}
+		if hidden := p.fixedName(p.scheme(w.Name), w.AppName); hidden != "" {
+			r.Hidden = append(r.Hidden, hidden)
 		}
 	}
 	for _, s := range existing {
@@ -146,7 +173,7 @@ func (p *Project) scheme(name string) *Scheme {
 }
 
 // checkConflicts finds schemes that share a configuration, which holds only one
-// bundle ID, but want different ones.
+// bundle ID and app name, but want different ones.
 func (p *Project) checkConflicts(wants []Want) error {
 	type place struct{ app, configuration string }
 	claims := map[place]Want{}
@@ -158,6 +185,10 @@ func (p *Project) checkConflicts(wants []Want) error {
 		at := place{s.app, s.archive}
 		if other, ok := claims[at]; ok && other.BundleID != w.BundleID {
 			return fmt.Errorf("%s and %s can't have different bundle IDs, because both archive with the %s configuration in Xcode",
+				other.Name, w.Name, s.archive)
+		}
+		if other, ok := claims[at]; ok && other.AppName != "" && w.AppName != "" && other.AppName != w.AppName {
+			return fmt.Errorf("%s and %s can't have different names, because both archive with the %s configuration in Xcode",
 				other.Name, w.Name, s.archive)
 		}
 		claims[at] = w
@@ -174,6 +205,20 @@ func (p *Project) changeBundleID(s *Scheme, bundleID string, wants []Want) error
 			continue
 		}
 		if err := p.setBundleID(s.app, name, from, bundleID, wants); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// changeAppName updates the configurations of s that have its current name.
+func (p *Project) changeAppName(s *Scheme, name string, wants []Want) error {
+	from := p.AppName(s)
+	for _, configuration := range s.configurations() {
+		if configuration != s.archive && (p.appName(s.app, configuration) != from || p.archivedByOther(s, configuration, wants)) {
+			continue
+		}
+		if err := p.setAppName(s.app, configuration, name); err != nil {
 			return err
 		}
 	}
@@ -265,16 +310,18 @@ func (p *Project) addScheme(w Want, template *Scheme) error {
 
 	from := p.BundleID(template)
 	renamed := map[string]string{}
-	for _, name := range append(template.configurations(), template.archive) {
-		if renamed[name] != "" {
-			continue
-		}
+	for _, name := range template.configurations() {
 		copied := strings.TrimSuffix(name, " "+template.Name) + " " + w.Name
 		if err := p.copyConfiguration(name, copied); err != nil {
 			return err
 		}
 		if err := p.setBundleID(template.app, copied, from, w.BundleID, nil); err != nil {
 			return err
+		}
+		if w.AppName != "" && w.AppName != p.appName(template.app, copied) {
+			if err := p.setAppName(template.app, copied, w.AppName); err != nil {
+				return err
+			}
 		}
 		renamed[name] = copied
 	}

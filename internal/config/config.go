@@ -31,6 +31,7 @@ type Schemes []Scheme
 // Scheme is one version of the app, such as dev or prod.
 type Scheme struct {
 	Name     string `yaml:"-"`
+	AppName  string `yaml:"name,omitempty"`
 	BundleID string `yaml:"bundle_id"`
 }
 
@@ -38,13 +39,13 @@ var (
 	teamID = regexp.MustCompile(`^[A-Z0-9]{10}$`)
 	// Xcode variables such as $(PRODUCT_NAME) are allowed.
 	bundleID = regexp.MustCompile(`^([A-Za-z0-9.-]|\$\([A-Za-z0-9_:]+\))+$`)
-	// A scheme's name is also a file name.
-	schemeName = regexp.MustCompile(`^[^./\\:\pC][^/\\:\pC]*$`)
+	// The names of schemes and apps are also file names.
+	fileName = regexp.MustCompile(`^[^./\\:$\pC][^/\\:$\pC]*$`)
 )
 
 // Starter is the configuration for a folder without an Xcode project.
 func Starter() Config {
-	return Config{Schemes: Schemes{{"MyApp", "com.example.myapp"}}}
+	return Config{Schemes: Schemes{{"MyApp", "MyApp", "com.example.myapp"}}}
 }
 
 // CheckTeam returns an error if id doesn't look like an Apple team ID.
@@ -53,6 +54,10 @@ func CheckTeam(id string) error {
 		return fmt.Errorf("%q is not an Apple team ID, which is 10 capital letters and digits", id)
 	}
 	return nil
+}
+
+func isFileName(name string) bool {
+	return fileName.MatchString(name) && strings.TrimSpace(name) == name
 }
 
 // Load reads rampe.yml from dir.
@@ -124,7 +129,7 @@ func (s *Schemes) UnmarshalYAML(mapping *yaml.Node) error {
 	for i := 0; i < len(mapping.Content); i += 2 {
 		key, value := mapping.Content[i], mapping.Content[i+1]
 		scheme := Scheme{Name: key.Value}
-		if !schemeName.MatchString(scheme.Name) || strings.TrimSpace(scheme.Name) != scheme.Name {
+		if !isFileName(scheme.Name) {
 			return fmt.Errorf("line %d: %q can't be a scheme name", key.Line, scheme.Name)
 		}
 		// Two names that differ only in case would be the same file on a Mac.
@@ -135,13 +140,16 @@ func (s *Schemes) UnmarshalYAML(mapping *yaml.Node) error {
 		}
 		if value.Kind == yaml.MappingNode {
 			for j := 0; j < len(value.Content); j += 2 {
-				if field := value.Content[j]; field.Value != "bundle_id" {
+				if field := value.Content[j]; field.Value != "bundle_id" && field.Value != "name" {
 					return fmt.Errorf("line %d: unknown setting %s in %s", field.Line, field.Value, scheme.Name)
 				}
 			}
 		}
 		if err := value.Decode(&scheme); err != nil {
 			return err
+		}
+		if scheme.AppName != "" && !isFileName(scheme.AppName) {
+			return fmt.Errorf("line %d: %q can't be an app name", value.Line, scheme.AppName)
 		}
 		if scheme.BundleID == "" {
 			return fmt.Errorf("line %d: %s needs a bundle_id", key.Line, scheme.Name)

@@ -49,7 +49,7 @@ func runInit(args []string, dir string, out io.Writer) error {
 func fromProject(project *xcode.Project) config.Config {
 	cfg := config.Config{Team: project.Team()}
 	for _, s := range project.Schemes {
-		cfg.Schemes = append(cfg.Schemes, config.Scheme{Name: s.Name, BundleID: project.BundleID(s)})
+		cfg.Schemes = append(cfg.Schemes, config.Scheme{Name: s.Name, AppName: project.AppName(s), BundleID: project.BundleID(s)})
 	}
 	return cfg
 }

@@ -25,9 +25,9 @@ type Scheme struct {
 
 var configurationAttribute = regexp.MustCompile(`(buildConfiguration\s*=\s*")([^"]*)"`)
 
-// configurations lists the build configurations s uses.
+// configurations lists the build configurations s uses, the archive one first.
 func (s *Scheme) configurations() []string {
-	var names []string
+	names := []string{s.archive}
 	for _, m := range configurationAttribute.FindAllStringSubmatch(s.text, -1) {
 		if name := html.UnescapeString(m[2]); !slices.Contains(names, name) {
 			names = append(names, name)
