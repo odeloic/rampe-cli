@@ -4,7 +4,7 @@ A command line tool that sets up app schemes (dev, prod, staging) and signing in
 
 Rampe only edits a project's own files. It never builds, runs or releases an app.
 
-**Status:** early. `rampe init` creates a starter `rampe.yml`. Nothing applies that file to the project yet.
+**Status:** early. `rampe init` and `rampe apply` work with native Xcode projects.
 
 ## Install from source
 
@@ -34,6 +34,24 @@ schemes:
 ```
 
 `init` never overwrites an existing `rampe.yml`.
+
+To add a scheme, add it to the file, then apply:
+
+```yaml
+  MyApp Dev:
+    bundle_id: com.example.myapp.dev
+```
+
+```bash
+rampe apply --dry-run          # show what would change
+rampe apply                    # change the Xcode project
+```
+
+- `rampe.yml` wins over what's in Xcode.
+- A new scheme gets its own copies of the build configurations, such as `Debug MyApp Dev`, because Xcode ties a bundle ID to a configuration.
+- The team is set in every target with automatic signing. Configurations with manual signing are left alone.
+- Schemes that aren't in `rampe.yml` are never removed.
+- Settings from `.xcconfig` files aren't read.
 
 ## Test
 

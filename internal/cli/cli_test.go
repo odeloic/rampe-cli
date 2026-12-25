@@ -13,9 +13,11 @@ const pbxproj = `// !$*UTF8*$!
 	objects = {
 		P /* Project object */ = {isa = PBXProject; buildConfigurationList = PL; targets = (A, T); };
 		A /* Demo */ = {isa = PBXNativeTarget; name = Demo; buildConfigurationList = AL; productType = "com.apple.product-type.application"; };
-		T /* DemoTests */ = {isa = PBXNativeTarget; name = DemoTests; buildConfigurationList = AL; productType = "com.apple.product-type.bundle.unit-test"; };
+		T /* DemoTests */ = {isa = PBXNativeTarget; name = DemoTests; buildConfigurationList = TL; productType = "com.apple.product-type.bundle.unit-test"; };
 		PL = {isa = XCConfigurationList; buildConfigurations = (PD, PR); defaultConfigurationName = Release; };
 		AL = {isa = XCConfigurationList; buildConfigurations = (AD, AR); defaultConfigurationName = Release; };
+		TL = {isa = XCConfigurationList; buildConfigurations = (TR); defaultConfigurationName = Release; };
+		TR = {isa = XCBuildConfiguration; name = Release; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = com.example.demo.tests; }; };
 		PD = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = macosx; }; };
 		PR = {isa = XCBuildConfiguration; name = Release; buildSettings = {SDKROOT = macosx; DEVELOPMENT_TEAM = TEAM123456; }; };
 		AD = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = com.example.demo.debug; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path"); }; };

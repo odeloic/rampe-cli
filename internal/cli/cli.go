@@ -14,6 +14,8 @@ const usage = `Rampe sets up app schemes and signing in iOS and macOS projects.
 Usage:
   rampe init [--team <id>]   Create a starter rampe.yml, filled in from the
                              Xcode project in this folder if there is one
+  rampe apply [--dry-run]    Make the Xcode project match rampe.yml, or only
+                             show what would change
   rampe version              Print the version
   rampe help                 Print this help
 `
@@ -34,6 +36,8 @@ func Run(args []string, dir string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "init":
 		err = runInit(args[1:], dir, stdout)
+	case "apply":
+		err = runApply(args[1:], dir, stdout)
 	case "version", "--version":
 		fmt.Fprintf(stdout, "rampe %s\n", version())
 	case "help", "--help", "-h":
@@ -55,6 +59,22 @@ func Run(args []string, dir string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	return 1
+}
+
+func newFlags(name string) *flag.FlagSet {
+	flags := flag.NewFlagSet(name, flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	return flags
+}
+
+func parseFlags(flags *flag.FlagSet, args []string) error {
+	if err := flags.Parse(args); err != nil {
+		return usageError{err}
+	}
+	if flags.NArg() > 0 {
+		return usageError{fmt.Errorf("unexpected argument %q", flags.Arg(0))}
+	}
+	return nil
 }
 
 func version() string {
