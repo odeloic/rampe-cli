@@ -51,7 +51,7 @@ func Open(dir string) (*Project, error) {
 	}
 
 	p := &Project{Path: filepath.Join(dir, found[0])}
-	data, err := os.ReadFile(p.file())
+	data, err := os.ReadFile(p.File())
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +81,8 @@ func (p *Project) BundleID(s *Scheme) string {
 	return p.setting(s.app, s.archive, bundleIDKey)
 }
 
-func (p *Project) file() string { return filepath.Join(p.Path, "project.pbxproj") }
+// File is the path of the project.pbxproj, which holds the build settings.
+func (p *Project) File() string { return filepath.Join(p.Path, "project.pbxproj") }
 
 func (p *Project) objects() *node { return p.doc.root.get("objects") }
 

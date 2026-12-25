@@ -120,12 +120,12 @@ func (p *Project) Apply(team string, wants []Want) (Result, error) {
 
 // Save writes the changed files.
 func (p *Project) Save() error {
-	old, err := os.ReadFile(p.file())
+	old, err := os.ReadFile(p.File())
 	if err != nil {
 		return err
 	}
 	if string(old) != p.doc.text {
-		if err := file.Replace(p.file(), p.doc.text); err != nil {
+		if err := file.Replace(p.File(), p.doc.text); err != nil {
 			return err
 		}
 	}
