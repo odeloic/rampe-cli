@@ -2,14 +2,14 @@ package xcode
 
 import (
 	"crypto/sha256"
-	"errors"
 	"fmt"
 	"html"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/odeloic/rampe-cli/internal/file"
 )
 
 // Want is a scheme as it should be.
@@ -125,7 +125,7 @@ func (p *Project) Save() error {
 		return err
 	}
 	if string(old) != p.doc.text {
-		if err := replaceFile(p.file(), p.doc.text); err != nil {
+		if err := file.Replace(p.file(), p.doc.text); err != nil {
 			return err
 		}
 	}
@@ -133,34 +133,16 @@ func (p *Project) Save() error {
 		if !s.unsaved {
 			continue
 		}
-		file := p.schemeFile(s.Name)
-		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		path := p.schemeFile(s.Name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err
 		}
-		if err := replaceFile(file, s.text); err != nil {
+		if err := file.Replace(path, s.text); err != nil {
 			return err
 		}
 		s.unsaved = false
 	}
 	return nil
-}
-
-// replaceFile swaps in the new text in one step, so a crash can't leave half a file.
-func replaceFile(path, text string) error {
-	mode := fs.FileMode(0o644)
-	if info, err := os.Stat(path); err == nil {
-		mode = info.Mode().Perm()
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".rampe-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.WriteString(text)
-	if err := errors.Join(err, tmp.Chmod(mode), tmp.Close()); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
 }
 
 func (p *Project) scheme(name string) *Scheme {
