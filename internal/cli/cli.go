@@ -16,6 +16,11 @@ Usage:
                              Xcode project in this folder if there is one
   rampe apply [--dry-run]    Make the Xcode project match rampe.yml, or only
                              show what would change
+  rampe scheme add <scheme> --bundle-id <id> [--name <app name>]
+                             Add a scheme to rampe.yml
+  rampe scheme list          List the schemes in rampe.yml
+  rampe scheme remove <scheme>
+                             Remove a scheme from rampe.yml, but not from Xcode
   rampe version              Print the version
   rampe help                 Print this help
 `
@@ -38,6 +43,8 @@ func Run(args []string, dir string, stdout, stderr io.Writer) int {
 		err = runInit(args[1:], dir, stdout)
 	case "apply":
 		err = runApply(args[1:], dir, stdout)
+	case "scheme":
+		err = runScheme(args[1:], dir, stdout)
 	case "version", "--version":
 		fmt.Fprintf(stdout, "rampe %s\n", version())
 	case "help", "--help", "-h":

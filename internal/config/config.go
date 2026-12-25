@@ -56,20 +56,39 @@ func CheckTeam(id string) error {
 	return nil
 }
 
+// Check returns an error if Xcode couldn't use the scheme's names or bundle ID.
+func (s Scheme) Check() error {
+	switch {
+	case !isFileName(s.Name):
+		return fmt.Errorf("%q can't be a scheme name", s.Name)
+	case s.AppName != "" && !isFileName(s.AppName):
+		return fmt.Errorf("%q can't be an app name", s.AppName)
+	case s.BundleID == "":
+		return fmt.Errorf("%s needs a bundle_id", s.Name)
+	case !bundleID.MatchString(s.BundleID):
+		return fmt.Errorf("%q is not a bundle ID", s.BundleID)
+	}
+	return nil
+}
+
 func isFileName(name string) bool {
 	return fileName.MatchString(name) && strings.TrimSpace(name) == name
 }
 
 // Load reads rampe.yml from dir.
 func Load(dir string) (Config, error) {
-	var c Config
 	data, err := os.ReadFile(filepath.Join(dir, FileName))
 	if errors.Is(err, fs.ErrNotExist) {
-		return c, fmt.Errorf("no %s in this folder; run rampe init to create one", FileName)
+		return Config{}, fmt.Errorf("no %s in this folder; run rampe init to create one", FileName)
 	}
 	if err != nil {
-		return c, err
+		return Config{}, err
 	}
+	return parse(data)
+}
+
+func parse(data []byte) (Config, error) {
+	var c Config
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&c); err != nil && !errors.Is(err, io.EOF) {
@@ -129,9 +148,6 @@ func (s *Schemes) UnmarshalYAML(mapping *yaml.Node) error {
 	for i := 0; i < len(mapping.Content); i += 2 {
 		key, value := mapping.Content[i], mapping.Content[i+1]
 		scheme := Scheme{Name: key.Value}
-		if !isFileName(scheme.Name) {
-			return fmt.Errorf("line %d: %q can't be a scheme name", key.Line, scheme.Name)
-		}
 		// Two names that differ only in case would be the same file on a Mac.
 		if folded := strings.ToLower(scheme.Name); seen[folded] {
 			return fmt.Errorf("line %d: %s is listed twice", key.Line, scheme.Name)
@@ -148,14 +164,8 @@ func (s *Schemes) UnmarshalYAML(mapping *yaml.Node) error {
 		if err := value.Decode(&scheme); err != nil {
 			return err
 		}
-		if scheme.AppName != "" && !isFileName(scheme.AppName) {
-			return fmt.Errorf("line %d: %q can't be an app name", value.Line, scheme.AppName)
-		}
-		if scheme.BundleID == "" {
-			return fmt.Errorf("line %d: %s needs a bundle_id", key.Line, scheme.Name)
-		}
-		if !bundleID.MatchString(scheme.BundleID) {
-			return fmt.Errorf("line %d: %q is not a bundle ID", value.Line, scheme.BundleID)
+		if err := scheme.Check(); err != nil {
+			return fmt.Errorf("line %d: %w", key.Line, err)
 		}
 		*s = append(*s, scheme)
 	}
