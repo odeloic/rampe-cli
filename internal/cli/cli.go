@@ -9,7 +9,8 @@ import (
 	"runtime/debug"
 )
 
-const usage = `Rampe sets up app schemes and signing in iOS and macOS projects.
+const usage = `Rampe sets up app schemes and signing in iOS and macOS projects, and releases
+Mac apps.
 
 Usage:
   rampe init [--team <id>]   Create a starter rampe.yml, filled in from the
@@ -21,6 +22,11 @@ Usage:
   rampe scheme list          List the schemes in rampe.yml
   rampe scheme remove <scheme>
                              Remove a scheme from rampe.yml, but not from Xcode
+  rampe release <scheme> [--version <version>] [--build <number>]
+                [--tag <name>] [-o <folder>]
+                             Build a signed and notarized Mac app as a zip, in
+                             dist or the folder you give with -o or --output-dir.
+                             In git, tag it v<version>-<build> or with your name
   rampe version              Print the version
   rampe help                 Print this help
 `
@@ -45,6 +51,8 @@ func Run(args []string, dir string, stdout, stderr io.Writer) int {
 		err = runApply(args[1:], dir, stdout)
 	case "scheme":
 		err = runScheme(args[1:], dir, stdout)
+	case "release":
+		err = runRelease(args[1:], dir, stdout)
 	case "version", "--version":
 		fmt.Fprintf(stdout, "rampe %s\n", version())
 	case "help", "--help", "-h":
