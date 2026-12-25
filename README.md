@@ -59,3 +59,16 @@ rampe apply                    # change the Xcode project
 ```bash
 go test ./...
 ```
+
+## Release a new version
+
+Versions are git tags, such as `v0.1.0`. There's no version number to edit in the code. From an up-to-date `main`:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+GitHub Actions then runs the tests, builds one macOS binary for Apple silicon and Intel, and publishes a GitHub release with notes made from the merged pull requests. `rampe version` prints the tag it was built from.
+
+While Rampe is on `0.x`, raise the middle number for new features and breaking changes, and the last number for fixes.
