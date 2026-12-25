@@ -61,6 +61,7 @@ rampe release MyApp                                # same version, next build nu
 rampe release MyApp --version 1.3.0
 rampe release MyApp --version "$(date +%Y.%m.%d)"  # any version works
 rampe release MyApp --build 202612251908 -o ~/Desktop
+rampe release MyApp --version 1.3.0 --tag v1.3.0   # pick the git tag yourself
 ```
 
 ```
@@ -76,10 +77,30 @@ You get `MyApp-1.2.0-42.zip` in `dist`, or in the folder you give with `-o` or `
 
 - Rampe adds 1 to a build number that is a whole number. For any other, pass `--build`.
 - The project changes only once the app is finished, so a failed release leaves it as it was.
-- All schemes of an app share its version and build number, unless you gave them different ones in Xcode.
-- In a git project, Rampe refuses to start with uncommitted changes, then commits the new numbers and tags the commit. It never pushes. Without git, it skips all of that.
+- If something goes wrong after Apple accepted the app, Rampe keeps the app and tells you where.
+- In a git project, Rampe refuses to start with uncommitted changes, then commits the new numbers and tags the commit. Zips from earlier releases don't count as changes. If anything else changes while the app is being archived, Rampe finishes the app but doesn't commit or tag. Without git, it skips all of that.
+- The tag is `v<version>-<build>`, or the name you give with `--tag`. Use `--tag` when two apps in one repository have the same version and build number.
 - The app is uploaded to Apple's notary service, which checks it so that it opens without a warning.
+- Manual signing with a provisioning profile isn't supported.
 - Projects that need an `.xcworkspace`, such as those with CocoaPods, aren't supported.
+
+### Where the version lives
+
+The version and build number are `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in your Xcode project. `--version` and `--build` change them there, and the git tag only records what you released. `rampe.yml` has no version.
+
+- All schemes of an app share its version and build number, unless you gave them different ones in Xcode. The app's extensions and tests change with it.
+- If several apps take a number from the project's own settings, releasing one of them changes it for all. Give an app its own number in its target to avoid that. If the change would give another app and its extensions different numbers, Rampe sets the new one only on the app you release.
+- Rampe doesn't change `.xcconfig` files. If a number that has to change comes from one, or from a variable such as `$(APP_VERSION)`, Rampe stops before building and names the setting. Edit it yourself, then pass the same numbers with `--version` and `--build`.
+- If an extension or test target takes its number from an `.xcconfig` file, Rampe leaves it alone and tells you. The app you release still has the new number everywhere.
+
+### Publish it on GitHub
+
+Rampe never pushes. After a release, push the commit and its tag, then attach the zip to a GitHub release:
+
+```bash
+git push origin HEAD v1.2.0-42
+gh release create v1.2.0-42 dist/MyApp-1.2.0-42.zip --verify-tag
+```
 
 ### Set up once
 

@@ -6,20 +6,23 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 // Repo is a git repository.
-type Repo struct{ dir string }
+type Repo struct{ dir, root string }
 
 // Open returns the repository that dir is in, or nil if the project doesn't use
 // git or git isn't installed.
 func Open(dir string) (*Repo, error) {
-	r := &Repo{dir}
-	_, err := r.run("rev-parse", "--show-toplevel")
+	r := &Repo{dir: dir}
+	root, err := r.run("rev-parse", "--show-toplevel")
 	switch {
 	case err == nil:
+		r.root = root
 		return r, nil
 	case errors.Is(err, exec.ErrNotFound), strings.Contains(err.Error(), "not a git repository"):
 		return nil, nil
@@ -28,12 +31,60 @@ func Open(dir string) (*Repo, error) {
 }
 
 // Changes lists the uncommitted changes as git status does, new files included.
-func (r *Repo) Changes() ([]string, error) {
-	out, err := r.run("status", "--porcelain")
-	if err != nil || out == "" {
+// It leaves out new files for which ignore, given their full path, is true.
+func (r *Repo) Changes(ignore func(path string) bool) ([]string, error) {
+	// The person's own settings may hide new files. With -z, names have no quotes.
+	out, err := r.run("status", "--porcelain", "--untracked-files=normal", "-z")
+	if err != nil {
 		return nil, err
 	}
-	return strings.Split(out, "\n"), nil
+	var changes []string
+	entries := fields(out)
+	for i := 0; i < len(entries); i++ {
+		change := entries[i]
+		path, untracked := strings.CutPrefix(change, "?? ")
+		switch {
+		case untracked:
+			left, err := r.untracked(path, ignore)
+			if err != nil {
+				return nil, err
+			}
+			changes = append(changes, left...)
+			continue
+		case strings.ContainsAny(change[:2], "RC") && i+1 < len(entries):
+			// The old name of a renamed file comes after the new one.
+			i++
+			change = change[:3] + entries[i] + " -> " + change[3:]
+		}
+		changes = append(changes, change)
+	}
+	return changes, nil
+}
+
+// untracked lists what is new at path, which git status gives as only a folder
+// when everything in it is new.
+func (r *Repo) untracked(path string, ignore func(string) bool) ([]string, error) {
+	files := []string{path}
+	if strings.HasSuffix(path, "/") {
+		out, err := r.run("ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", ":(top,literal)"+path)
+		if err != nil {
+			return nil, err
+		}
+		files = fields(out)
+	}
+	left := slices.DeleteFunc(slices.Clone(files), func(f string) bool { return ignore(filepath.Join(r.root, f)) })
+	if len(left) == len(files) {
+		left = []string{path}
+	}
+	for i := range left {
+		left[i] = "?? " + left[i]
+	}
+	return left, nil
+}
+
+// fields splits what git prints with -z.
+func fields(out string) []string {
+	return strings.FieldsFunc(out, func(c rune) bool { return c == 0 })
 }
 
 // Head is the current commit.
@@ -41,11 +92,24 @@ func (r *Repo) Head() (string, error) { return r.run("rev-parse", "HEAD") }
 
 // CheckNewTag returns an error if name is taken or can't be a tag.
 func (r *Repo) CheckNewTag(name string) error {
-	if _, err := r.run("check-ref-format", "refs/tags/"+name); err != nil {
-		return fmt.Errorf("git can't have a tag named %s", name)
+	_, err := r.run("check-ref-format", "refs/tags/"+name)
+	// git tag refuses these two as well.
+	if err != nil || strings.HasPrefix(name, "-") || name == "HEAD" {
+		return fmt.Errorf("git can't have a tag named %q", name)
 	}
-	if _, err := r.run("rev-parse", "--quiet", "--verify", "refs/tags/"+name); err == nil {
-		return fmt.Errorf("the git tag %s already exists", name)
+	tags, err := r.run("for-each-ref", "--format=%(refname)", "refs/tags")
+	if err != nil {
+		return err
+	}
+	for ref := range strings.Lines(tags) {
+		taken := strings.TrimPrefix(strings.TrimSpace(ref), "refs/tags/")
+		if taken == name {
+			return fmt.Errorf("the git tag %s already exists", name)
+		}
+		// Git may store tags as files, so one can't be a folder of another.
+		if strings.HasPrefix(taken, name+"/") || strings.HasPrefix(name, taken+"/") {
+			return fmt.Errorf("git can't have a tag named %s next to the tag %s", name, taken)
+		}
 	}
 	return nil
 }

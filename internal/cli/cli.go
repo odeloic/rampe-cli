@@ -23,9 +23,10 @@ Usage:
   rampe scheme remove <scheme>
                              Remove a scheme from rampe.yml, but not from Xcode
   rampe release <scheme> [--version <version>] [--build <number>]
-                [-o <folder>]
+                [--tag <name>] [-o <folder>]
                              Build a signed and notarized Mac app as a zip, in
-                             dist or the folder you give with -o or --output-dir
+                             dist or the folder you give with -o or --output-dir.
+                             In git, tag it v<version>-<build> or with your name
   rampe version              Print the version
   rampe help                 Print this help
 `
