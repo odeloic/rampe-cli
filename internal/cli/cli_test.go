@@ -13,9 +13,11 @@ const pbxproj = `// !$*UTF8*$!
 	objects = {
 		P /* Project object */ = {isa = PBXProject; buildConfigurationList = PL; targets = (A, T); };
 		A /* Demo */ = {isa = PBXNativeTarget; name = Demo; buildConfigurationList = AL; productType = "com.apple.product-type.application"; };
-		T /* DemoTests */ = {isa = PBXNativeTarget; name = DemoTests; buildConfigurationList = AL; productType = "com.apple.product-type.bundle.unit-test"; };
+		T /* DemoTests */ = {isa = PBXNativeTarget; name = DemoTests; buildConfigurationList = TL; productType = "com.apple.product-type.bundle.unit-test"; };
 		PL = {isa = XCConfigurationList; buildConfigurations = (PD, PR); defaultConfigurationName = Release; };
 		AL = {isa = XCConfigurationList; buildConfigurations = (AD, AR); defaultConfigurationName = Release; };
+		TL = {isa = XCConfigurationList; buildConfigurations = (TR); defaultConfigurationName = Release; };
+		TR = {isa = XCBuildConfiguration; name = Release; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = com.example.demo.tests; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Demo.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Demo"; }; };
 		PD = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = macosx; }; };
 		PR = {isa = XCBuildConfiguration; name = Release; buildSettings = {SDKROOT = macosx; DEVELOPMENT_TEAM = TEAM123456; }; };
 		AD = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = com.example.demo.debug; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path"); }; };
@@ -65,14 +67,14 @@ func TestInitWritesConfig(t *testing.T) {
 		args  []string
 		want  string
 	}{
-		"no project": {nil, nil, "team: \"\"\nschemes:\n  MyApp:\n    bundle_id: com.example.myapp\n"},
+		"no project": {nil, nil, "team: \"\"\nschemes:\n  MyApp:\n    name: MyApp\n    bundle_id: com.example.myapp\n"},
 		"no project, team": {nil, []string{"--team", "ABCDE12345"},
-			"team: ABCDE12345\nschemes:\n  MyApp:\n    bundle_id: com.example.myapp\n"},
-		"no shared schemes": {project, nil, "team: TEAM123456\nschemes:\n  Demo:\n    bundle_id: com.example.demo\n"},
+			"team: ABCDE12345\nschemes:\n  MyApp:\n    name: MyApp\n    bundle_id: com.example.myapp\n"},
+		"no shared schemes": {project, nil, "team: TEAM123456\nschemes:\n  Demo:\n    name: Demo\n    bundle_id: com.example.demo\n"},
 		"shared schemes": {withSchemes, nil,
-			"team: TEAM123456\nschemes:\n  Demo:\n    bundle_id: com.example.demo\n  Demo Debug:\n    bundle_id: com.example.demo.debug\n"},
+			"team: TEAM123456\nschemes:\n  Demo:\n    name: Demo\n    bundle_id: com.example.demo\n  Demo Debug:\n    name: Demo\n    bundle_id: com.example.demo.debug\n"},
 		"team flag wins": {project, []string{"--team=ABCDE12345"},
-			"team: ABCDE12345\nschemes:\n  Demo:\n    bundle_id: com.example.demo\n"},
+			"team: ABCDE12345\nschemes:\n  Demo:\n    name: Demo\n    bundle_id: com.example.demo\n"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

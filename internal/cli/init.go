@@ -2,30 +2,23 @@ package cli
 
 import (
 	"errors"
-	"flag"
 	"fmt"
 	"io"
-	"path/filepath"
-	"regexp"
 
 	"github.com/odeloic/rampe-cli/internal/config"
 	"github.com/odeloic/rampe-cli/internal/xcode"
 )
 
-var teamID = regexp.MustCompile(`^[A-Z0-9]{10}$`)
-
 func runInit(args []string, dir string, out io.Writer) error {
-	flags := flag.NewFlagSet("init", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
+	flags := newFlags("init")
 	team := flags.String("team", "", "")
-	if err := flags.Parse(args); err != nil {
-		return usageError{err}
+	if err := parseFlags(flags, args); err != nil {
+		return err
 	}
-	if flags.NArg() > 0 {
-		return usageError{fmt.Errorf("unexpected argument %q", flags.Arg(0))}
-	}
-	if *team != "" && !teamID.MatchString(*team) {
-		return usageError{fmt.Errorf("%q is not an Apple team ID, which is 10 capital letters and digits", *team)}
+	if *team != "" {
+		if err := config.CheckTeam(*team); err != nil {
+			return usageError{err}
+		}
 	}
 
 	cfg := config.Starter()
@@ -34,7 +27,7 @@ func runInit(args []string, dir string, out io.Writer) error {
 	switch {
 	case err == nil:
 		cfg = fromProject(project)
-		source = "Filled in from " + filepath.Base(project.Path) + "."
+		source = "Filled in from " + project.Name() + "."
 	case !errors.Is(err, xcode.ErrNoProject):
 		return err
 	}
@@ -54,9 +47,9 @@ func runInit(args []string, dir string, out io.Writer) error {
 }
 
 func fromProject(project *xcode.Project) config.Config {
-	cfg := config.Config{Team: project.Team, Schemes: map[string]config.Scheme{}}
+	cfg := config.Config{Team: project.Team()}
 	for _, s := range project.Schemes {
-		cfg.Schemes[s.Name] = config.Scheme{BundleID: s.BundleID}
+		cfg.Schemes = append(cfg.Schemes, config.Scheme{Name: s.Name, AppName: project.AppName(s), BundleID: project.BundleID(s)})
 	}
 	return cfg
 }
