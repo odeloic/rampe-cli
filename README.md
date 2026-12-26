@@ -62,6 +62,7 @@ rampe release MyApp --version 1.3.0
 rampe release MyApp --version "$(date +%Y.%m.%d)"  # any version works
 rampe release MyApp --build 202612251908 -o ~/Desktop
 rampe release MyApp --version 1.3.0 --tag v1.3.0   # pick the git tag yourself
+rampe release MyApp --no-notarize                  # without Apple's approval
 ```
 
 ```
@@ -80,8 +81,7 @@ You get `MyApp-1.2.0-42.zip` in `dist`, or in the folder you give with `-o` or `
 - If something goes wrong after Apple accepted the app, Rampe keeps the app and tells you where.
 - In a git project, Rampe refuses to start with uncommitted changes, then commits the new numbers and tags the commit. Zips from earlier releases don't count as changes. If anything else changes while the app is being archived, Rampe finishes the app but doesn't commit or tag. Without git, it skips all of that.
 - The tag is `v<version>-<build>`, or the name you give with `--tag`. Use `--tag` when two apps in one repository have the same version and build number.
-- The app is uploaded to Apple's notary service, which checks it so that it opens without a warning.
-- Manual signing with a provisioning profile isn't supported.
+- Notarizing uploads the app to Apple, which scans it. Manual signing with a provisioning profile isn't supported for it.
 - Projects that need an `.xcworkspace`, such as those with CocoaPods, aren't supported.
 
 ### Where the version lives
@@ -102,17 +102,17 @@ git push origin HEAD v1.2.0-42
 gh release create v1.2.0-42 dist/MyApp-1.2.0-42.zip --verify-tag
 ```
 
-### Set up once
+### Notarized or not
 
-Rampe checks for these before it starts, and tells you what's missing:
+By default, Rampe signs the app with your Developer ID and has Apple notarize it, so it opens normally on any Mac. That takes a paid Apple Developer Program membership and some setup, once: see [Set up notarization](docs/notarization.md). Rampe checks it before building and tells you what's missing.
 
-1. Xcode, and Hardened Runtime turned on in the app's Signing & Capabilities.
-2. A Developer ID Application certificate. In Xcode, open Settings > Accounts, select your team, click Manage Certificates, then +. Only the team's Account Holder can create one.
-3. Credentials for notarization, saved in your keychain. Create an app-specific password on [account.apple.com](https://account.apple.com), then run this with your own team ID and Apple ID:
+To skip all of that:
 
 ```bash
-xcrun notarytool store-credentials rampe-ABCDE12345 --team-id ABCDE12345 --apple-id you@example.com
+rampe release MyApp --no-notarize
 ```
+
+The app then keeps the signature your Xcode project gives it, and macOS blocks it the first time. People have to [allow it in System Settings](docs/notarization.md#without-notarization).
 
 ## Test
 
