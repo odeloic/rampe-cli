@@ -23,10 +23,12 @@ Usage:
   rampe scheme remove <scheme>
                              Remove a scheme from rampe.yml, but not from Xcode
   rampe release <scheme> [--version <version>] [--build <number>]
-                [--tag <name>] [-o <folder>]
+                [--tag <name>] [-o <folder>] [--no-notarize]
                              Build a signed and notarized Mac app as a zip, in
                              dist or the folder you give with -o or --output-dir.
-                             In git, tag it v<version>-<build> or with your name
+                             In git, tag it v<version>-<build> or with your name.
+                             With --no-notarize, macOS blocks the app until
+                             people allow it, but you need no paid membership
   rampe version              Print the version
   rampe help                 Print this help
 `

@@ -42,8 +42,9 @@ case "$*" in
 		esac
 	done
 	[ -e "$FAKE/fixed" ] && build=7
-	mkdir -p "$archive"
-	echo "<plist version=\"1.0\"><dict><key>ApplicationProperties</key><dict><key>CFBundleShortVersionString</key><string>$version</string><key>CFBundleVersion</key><string>$build</string></dict></dict></plist>" > "$archive/Info.plist" ;;
+	mkdir -p "$archive/Products/Applications/Demo.app" && echo app > "$archive/Products/Applications/Demo.app/Demo"
+	[ -e "$FAKE/profile" ] && cp "$FAKE/profile" "$archive/Products/Applications/Demo.app/embedded.provisionprofile"
+	echo "<plist version=\"1.0\"><dict><key>ApplicationProperties</key><dict><key>ApplicationPath</key><string>Applications/Demo.app</string><key>CFBundleShortVersionString</key><string>$version</string><key>CFBundleVersion</key><string>$build</string></dict></dict></plist>" > "$archive/Info.plist" ;;
 esac`,
 	"xcrun": `
 echo "$*" >> "$FAKE/log"
@@ -57,6 +58,10 @@ log) echo '{"issues":[{"path":"Demo.zip/Demo.app","message":"The signature is in
 esac
 exit 0`,
 	"security": `[ -e "$FAKE/no-certificate" ] || echo '  1) ABC "Developer ID Application: Someone (TEAM123456)"'`,
+	"codesign": `
+echo "codesign $*" >> "$FAKE/log"
+[ -e "$FAKE/bad-signature" ] && { echo "Demo.app: a sealed resource is missing or invalid" >&2; exit 1; }
+exit 0`,
 	"defaults": `echo "$FAKE/archives"`,
 	"ditto": `
 case "$*" in
@@ -215,6 +220,53 @@ func TestReleaseFindsEveryProblemFirst(t *testing.T) {
 		"store-credentials rampe-TEAM123456 --team-id TEAM123456")
 	if strings.Contains(read(t, fake, "log"), "-archivePath") {
 		t.Error("it started building")
+	}
+}
+
+func TestReleaseWithoutNotarizing(t *testing.T) {
+	dir, fake := releasable(t)
+	gitInit(t, dir)
+	write(t, fake, "no-certificate", "")
+	write(t, fake, "no-credentials", "")
+	settings(t, fake, "1.2.0", "41", "NO")
+
+	_, _, errOut := run(dir, "release", "Demo")
+	contains(t, errOut, "docs/notarization.md", "add --no-notarize")
+
+	// Only Macs in the team could open this one.
+	write(t, fake, "profile", "<key>ProvisionedDevices</key>")
+	code, _, errOut := run(dir, "release", "Demo", "--no-notarize")
+	if code != 1 || exists(dir, "dist") || gitRun(t, dir, "status", "--porcelain") != "" {
+		t.Errorf("code %d", code)
+	}
+	contains(t, errOut, "only open on Macs registered with your team")
+
+	write(t, fake, "profile", "<key>ProvisionsAllDevices</key>")
+
+	// Other Macs would call this one damaged.
+	write(t, fake, "bad-signature", "")
+	code, _, errOut = run(dir, "release", "Demo", "--no-notarize")
+	if code != 1 || exists(dir, "dist") || gitRun(t, dir, "status", "--porcelain") != "" || gitRun(t, dir, "tag") != "" {
+		t.Errorf("code %d", code)
+	}
+	contains(t, errOut, "no valid signature", "a sealed resource is missing or invalid")
+	contains(t, read(t, fake, "log"), "codesign --verify --deep --strict ")
+	if err := os.Remove(filepath.Join(fake, "bad-signature")); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out, errOut := run(dir, "release", "Demo", "--no-notarize")
+	if code != 0 {
+		t.Fatalf("code %d, stderr %q", code, errOut)
+	}
+	contains(t, out, "! Opening", "Privacy & Security", `
+  ✓ archived
+  ✓ numbers saved to Demo.xcodeproj
+  ✓ committed and tagged v1.2.0-42
+`)
+	contains(t, gitRun(t, dir, "ls-files", "--others"), "dist/Demo-1.2.0-42.zip")
+	if log := read(t, fake, "log"); strings.Contains(log, "submit") || strings.Contains(log, "-exportArchive") {
+		t.Errorf("it used Apple's service or the certificate:\n%s", log)
 	}
 }
 

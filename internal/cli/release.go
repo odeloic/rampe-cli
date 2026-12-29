@@ -23,7 +23,10 @@ import (
 	"github.com/odeloic/rampe-cli/internal/xcode"
 )
 
-const defaultOutput = "dist"
+const (
+	defaultOutput = "dist"
+	setupGuide    = "https://github.com/odeloic/rampe-cli/blob/main/docs/notarization.md"
+)
 
 var (
 	// A $ would start an Xcode variable.
@@ -39,6 +42,7 @@ type plan struct {
 	numbers        []xcode.Number // the ones to save
 	apps           []string       // the names that this project's apps are built with
 	team           string
+	notarize       bool
 	projectPath    string // the .xcodeproj
 	projectText    string // the project.pbxproj as it was at the start
 	outputDir      string
@@ -55,6 +59,7 @@ func runRelease(args []string, dir string, out io.Writer) error {
 	version := flags.String("version", "", "")
 	build := flags.String("build", "", "")
 	tag := flags.String("tag", "", "")
+	noNotarize := flags.Bool("no-notarize", false, "")
 	output := flags.String("output-dir", defaultOutput, "")
 	flags.StringVar(output, "o", defaultOutput, "")
 	name, err := parseSchemeName(flags, args)
@@ -77,7 +82,7 @@ func runRelease(args []string, dir string, out io.Writer) error {
 		*output = filepath.Join(dir, *output)
 	}
 
-	p, err := planRelease(dir, name, *version, *build, *tag, *output, out)
+	p, err := planRelease(dir, name, *version, *build, *tag, *output, !*noNotarize, out)
 	if err != nil {
 		return err
 	}
@@ -86,7 +91,7 @@ func runRelease(args []string, dir string, out io.Writer) error {
 
 // planRelease works out the numbers and checks everything a release needs, so
 // that one doesn't fail halfway for something known at the start.
-func planRelease(dir, name, version, build, tag, output string, out io.Writer) (*plan, error) {
+func planRelease(dir, name, version, build, tag, output string, notarize bool, out io.Writer) (*plan, error) {
 	if err := checkApplied(dir, name); err != nil {
 		return nil, err
 	}
@@ -141,6 +146,7 @@ func planRelease(dir, name, version, build, tag, output string, out io.Writer) (
 		numbers:     numbers,
 		apps:        append(project.ProductNames(), appName),
 		team:        settings["DEVELOPMENT_TEAM"],
+		notarize:    notarize,
 		projectPath: project.Path, projectText: string(text),
 		outputDir: output,
 		zip:       filepath.Join(output, git.SafeName(fmt.Sprintf("%s-%s-%s", appName, version, build))+".zip"),
@@ -160,12 +166,27 @@ func planRelease(dir, name, version, build, tag, output string, out io.Writer) (
 		}
 	}
 
-	problems, err := p.check(dir, settings)
+	if !notarize {
+		line(out, "!", "Opening", "macOS blocks an app that isn't notarized until people allow it in System Settings > Privacy & Security")
+	}
+
+	problems, err := p.check(dir)
 	if err != nil {
 		return nil, err
 	}
+	help := ""
+	if notarize {
+		setup, err := p.checkSetup(settings)
+		if err != nil {
+			return nil, err
+		}
+		if len(setup) > 0 {
+			help = "\nHow to set up notarization: " + setupGuide + "\nTo release without it, add --no-notarize."
+		}
+		problems = append(problems, setup...)
+	}
 	if len(problems) > 0 {
-		return nil, fmt.Errorf("not ready to release:\n  - %s", strings.Join(problems, "\n  - "))
+		return nil, fmt.Errorf("not ready to release:\n  - %s%s", strings.Join(problems, "\n  - "), help)
 	}
 	return p, nil
 }
@@ -268,8 +289,8 @@ func checkApplied(dir, name string) error {
 	return nil
 }
 
-// check finds everything that stands in the way at once.
-func (p *plan) check(dir string, settings map[string]string) (problems []string, err error) {
+// check finds everything in the project that stands in the way at once.
+func (p *plan) check(dir string) (problems []string, err error) {
 	if info, err := os.Stat(p.outputDir); err == nil && !info.IsDir() {
 		problems = append(problems, p.outputDir+" is not a folder")
 	}
@@ -302,7 +323,11 @@ func (p *plan) check(dir string, settings map[string]string) (problems []string,
 			problems = append(problems, err.Error()+"; "+instead)
 		}
 	}
+	return problems, nil
+}
 
+// checkSetup finds everything that Apple needs for notarization and isn't there.
+func (p *plan) checkSetup(settings map[string]string) (problems []string, err error) {
 	profile := settings["PROVISIONING_PROFILE_SPECIFIER"]
 	if profile == "" {
 		profile = settings["PROVISIONING_PROFILE"]
@@ -311,7 +336,7 @@ func (p *plan) check(dir string, settings map[string]string) (problems []string,
 		problems = append(problems, fmt.Sprintf("%s is signed manually with the provisioning profile %s, which rampe release doesn't support yet: in Xcode, open the target's Signing & Capabilities and turn on automatic signing, or remove the profile if the app doesn't need one", p.scheme, profile))
 	}
 	if settings["ENABLE_HARDENED_RUNTIME"] != "YES" {
-		problems = append(problems, "turn on Hardened Runtime, which Apple needs to notarize the app: in Xcode, open the target's Signing & Capabilities, click + Capability and add it")
+		problems = append(problems, "turn on Hardened Runtime for "+p.scheme+" in Xcode")
 	}
 	if p.team == "" {
 		return append(problems, "set your Apple team in "+config.FileName+" and run rampe apply"), nil
@@ -321,11 +346,11 @@ func (p *plan) check(dir string, settings map[string]string) (problems []string,
 		return nil, err
 	}
 	if !found {
-		problems = append(problems, fmt.Sprintf("create a Developer ID Application certificate for team %s: in Xcode, open Settings > Accounts, select the team, click Manage Certificates, then +", p.team))
+		problems = append(problems, fmt.Sprintf("create a Developer ID Application certificate for team %s", p.team))
 	}
 	switch err := release.CheckCredentials(p.team); {
 	case errors.Is(err, release.ErrNoCredentials):
-		problems = append(problems, fmt.Sprintf("save your Apple credentials for notarization, with an app-specific password from account.apple.com:\n      xcrun notarytool store-credentials %s --team-id %s --apple-id <your Apple ID>", release.Profile(p.team), p.team))
+		problems = append(problems, fmt.Sprintf("save your Apple credentials for notarization:\n      xcrun notarytool store-credentials %s --team-id %s --apple-id <your Apple ID>", release.Profile(p.team), p.team))
 	case err != nil:
 		problems = append(problems, "Apple's notary service didn't accept the saved credentials: "+err.Error())
 	}
@@ -373,13 +398,16 @@ func (p *plan) run(dir string, out io.Writer) (err error) {
 	if err := p.checkUnchanged(out); err != nil {
 		return err
 	}
-	if err := step(out, "exporting", "exported and signed", func() (err error) {
+	if !p.notarize {
+		if app, err = release.ArchivedApp(ctx, archive); err != nil {
+			return err
+		}
+	} else if err := step(out, "exporting", "exported and signed", func() (err error) {
 		app, err = release.Export(ctx, archive, p.team, work)
 		return err
 	}); err != nil {
 		return err
-	}
-	if err := step(out, "waiting for Apple to notarize it", "notarized by Apple", func() error {
+	} else if err := step(out, "waiting for Apple to notarize it", "notarized by Apple", func() error {
 		if err := release.Notarize(ctx, app, p.team); err != nil {
 			return err
 		}

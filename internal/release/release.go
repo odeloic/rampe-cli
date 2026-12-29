@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -194,6 +195,34 @@ func Export(ctx context.Context, archive, team, dir string) (string, error) {
 		}
 	}
 	return "", errors.New("Xcode exported no app")
+}
+
+// ArchivedApp returns the path of the app in the archive, which has the signature
+// that the project gives it. It returns an error if other Macs could never open it.
+func ArchivedApp(ctx context.Context, archive string) (string, error) {
+	path, err := run(ctx, "plutil", "-extract", "ApplicationProperties.ApplicationPath", "raw", filepath.Join(archive, "Info.plist"))
+	if err != nil {
+		return "", fmt.Errorf("can't find the app in the archive: %w", err)
+	}
+	app := filepath.Join(archive, "Products", path)
+	err = filepath.WalkDir(app, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil || filepath.Base(path) != "embedded.provisionprofile" {
+			return err
+		}
+		profile, err := os.ReadFile(path)
+		if err == nil && !strings.Contains(string(profile), "<key>ProvisionsAllDevices</key>") {
+			err = errors.New("the app would only open on Macs registered with your team, because it uses a capability that needs a provisioning profile, such as iCloud or push notifications; release it without --no-notarize")
+		}
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	// Exporting would have signed the app again, but this app is released as it is.
+	if _, err := run(ctx, "codesign", "--verify", "--deep", "--strict", app); err != nil {
+		return "", fmt.Errorf("the app has no valid signature, so other Macs would say it's damaged; check that the project signs it (CODE_SIGNING_ALLOWED) and that no build script changes it afterwards: %w", err)
+	}
+	return app, nil
 }
 
 // Notarize has Apple check the app and waits for the result.
