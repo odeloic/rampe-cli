@@ -58,3 +58,5 @@ The first time people open the app, macOS blocks it. Tell them to:
 Since macOS 15, right-clicking the app and choosing Open no longer gets around this.
 
 An app that needs a provisioning profile, for example for iCloud or push notifications, would only open on Macs registered with your team. Rampe stops if yours does.
+
+Rampe also stops if the app's signature is missing or broken, because other Macs would say the app is damaged. Check that your project signs the app, and that no build script changes it afterwards.

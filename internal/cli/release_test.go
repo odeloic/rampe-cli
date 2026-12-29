@@ -58,6 +58,10 @@ log) echo '{"issues":[{"path":"Demo.zip/Demo.app","message":"The signature is in
 esac
 exit 0`,
 	"security": `[ -e "$FAKE/no-certificate" ] || echo '  1) ABC "Developer ID Application: Someone (TEAM123456)"'`,
+	"codesign": `
+echo "codesign $*" >> "$FAKE/log"
+[ -e "$FAKE/bad-signature" ] && { echo "Demo.app: a sealed resource is missing or invalid" >&2; exit 1; }
+exit 0`,
 	"defaults": `echo "$FAKE/archives"`,
 	"ditto": `
 case "$*" in
@@ -238,6 +242,19 @@ func TestReleaseWithoutNotarizing(t *testing.T) {
 	contains(t, errOut, "only open on Macs registered with your team")
 
 	write(t, fake, "profile", "<key>ProvisionsAllDevices</key>")
+
+	// Other Macs would call this one damaged.
+	write(t, fake, "bad-signature", "")
+	code, _, errOut = run(dir, "release", "Demo", "--no-notarize")
+	if code != 1 || exists(dir, "dist") || gitRun(t, dir, "status", "--porcelain") != "" || gitRun(t, dir, "tag") != "" {
+		t.Errorf("code %d", code)
+	}
+	contains(t, errOut, "no valid signature", "a sealed resource is missing or invalid")
+	contains(t, read(t, fake, "log"), "codesign --verify --deep --strict ")
+	if err := os.Remove(filepath.Join(fake, "bad-signature")); err != nil {
+		t.Fatal(err)
+	}
+
 	code, out, errOut := run(dir, "release", "Demo", "--no-notarize")
 	if code != 0 {
 		t.Fatalf("code %d, stderr %q", code, errOut)

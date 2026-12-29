@@ -215,7 +215,14 @@ func ArchivedApp(ctx context.Context, archive string) (string, error) {
 		}
 		return err
 	})
-	return app, err
+	if err != nil {
+		return "", err
+	}
+	// Exporting would have signed the app again, but this app is released as it is.
+	if _, err := run(ctx, "codesign", "--verify", "--deep", "--strict", app); err != nil {
+		return "", fmt.Errorf("the app has no valid signature, so other Macs would say it's damaged; check that the project signs it (CODE_SIGNING_ALLOWED) and that no build script changes it afterwards: %w", err)
+	}
+	return app, nil
 }
 
 // Notarize has Apple check the app and waits for the result.
